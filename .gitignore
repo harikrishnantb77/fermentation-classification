@@ -1,0 +1,7 @@
+# Trained model files (too large for GitHub)
+transformer_models/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
