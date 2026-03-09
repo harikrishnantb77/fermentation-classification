@@ -1,5 +1,6 @@
 # Trained model files (too large for GitHub)
 transformer_models/
+models/
 
 # Python
 __pycache__/
