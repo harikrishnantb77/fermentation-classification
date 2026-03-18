@@ -35,6 +35,8 @@ class Reaction:
     reaction_type:   str = ""
     reactant_canon:  list = field(default_factory=list)
     product_canon:   list = field(default_factory=list)
+    main_reactant:   str = ""      # primary substrate (non-cofactor)
+    main_product:    str = ""      # primary product (non-cofactor)
     valid:           bool = True
 
 
@@ -119,6 +121,14 @@ def parse_reaction_line(line: str, pathway_id: int) -> Reaction | None:
 
     # Classify reaction type
     rxn.reaction_type = classify_reaction_type(rxn.enzyme_desc)
+
+    # Identify main (non-cofactor) compounds
+    if rxn.valid:
+        from .validation import get_main_compounds
+        mr = get_main_compounds(rxn.reactant_canon)
+        mp = get_main_compounds(rxn.product_canon)
+        rxn.main_reactant = mr[0] if mr else (rxn.reactant_canon[0] if rxn.reactant_canon else "")
+        rxn.main_product  = mp[0] if mp else (rxn.product_canon[0] if rxn.product_canon else "")
 
     return rxn
 

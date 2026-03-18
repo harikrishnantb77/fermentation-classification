@@ -70,8 +70,11 @@ def print_pathway(pathway: Pathway, reactant: str, target: str) -> None:
         print(f"    Reaction Type : {step.reaction_type}")
         print(f"    Enzyme        : {step.enzyme[:70]}")
         print(f"    Reactant      : {step.reactant[:80]}")
-        print(f"    Product       : {step.products[0][:80] if step.products else 'N/A'}")
+        print(f"    Product       : {step.product[:80]}")
         print(f"    Rule ID       : {step.rule_id}")
+        print(f"    Carbon        : {step.carbon_in}C → {step.carbon_out}C "
+              f"(Δ={step.carbon_out - step.carbon_in:+d})")
+        print(f"    Step Sim      : {step.similarity:.4f}")
         print()
     print("─" * W)
 
@@ -101,6 +104,12 @@ def run_training() -> tuple[ReactionPredictor, ReactionRuleEngine]:
     # Compound library
     compounds = build_compound_library(all_rxns)
     print(f"\n  Unique compounds: {len(compounds)}")
+
+    # Show cofactor filtering stats
+    from .validation import is_cofactor
+    n_cofactors = sum(1 for c in compounds if is_cofactor(c))
+    print(f"  Cofactors identified: {n_cofactors}")
+    print(f"  Main metabolites: {len(compounds) - n_cofactors}")
 
     # ── Step 2: Split dataset ─────────────────────────────────────────────────
     print_section("Step 2: Train / Validation / Test Split")

@@ -1,18 +1,18 @@
 """
-Pathway Search Algorithm
-─────────────────────────
-  BFS and A* search for multi-step reaction pathways.
+Chemically-Validated Pathway Search
+─────────────────────────────────────
+  BFS and A* search for multi-step reaction pathways
+  WITH chemical validation at every expansion step.
 
-  Given a start compound and target compound, iteratively apply
-  reaction rules from the ReactionRuleEngine to discover a pathway
-  of ≤ MAX_STEPS reactions.
+  Every candidate product is checked for:
+    1. NOT a cofactor  (rule engine already filters these)
+    2. Carbon conservation consistent with reaction type
+    3. MW ratio within bounds
+    4. Structural similarity ≥ threshold
+    5. Valid SMILES with correct valence
 
-  Scoring:
-    • Tanimoto similarity to target
-    • Reaction type likelihood (NN confidence)
-    • Pathway length penalty
-
-  Outputs ranked pathways with full step-by-step details.
+  Only candidates passing ALL checks are added to the frontier.
+  This prevents chemically impossible pathways.
 """
 
 from __future__ import annotations
@@ -20,22 +20,29 @@ from __future__ import annotations
 import heapq
 from dataclasses import dataclass, field
 
-from .constants import MAX_STEPS, N_BITS
-from .features import mol_fingerprint, tanimoto_similarity
+from .constants import MAX_STEPS, MIN_BEST_EFFORT_SIMILARITY
+from .features import mol_fingerprint, tanimoto_similarity, count_carbons, molecular_weight
 from .rule_engine import ReactionRule, ReactionRuleEngine
-from .validation import canonical, smiles_match
+from .validation import (
+    canonical, smiles_match,
+    validate_pathway_step,
+)
 
 
 # ── Data structures ───────────────────────────────────────────────────────────
+
 @dataclass
 class PathwayStep:
     """One step in a predicted pathway."""
     step_number:   int
     reaction_type: str
     enzyme:        str
-    reactant:      str      # canonical SMILES
-    products:      list[str]
+    reactant:      str          # canonical SMILES of the main compound
+    product:       str          # canonical SMILES of the main product
     rule_id:       str
+    carbon_in:     int = 0      # carbon count of reactant
+    carbon_out:    int = 0      # carbon count of product
+    similarity:    float = 0.0  # Tanimoto(reactant, product)
 
 
 @dataclass
@@ -62,19 +69,21 @@ class _SearchState:
 
 
 # ── Scoring ───────────────────────────────────────────────────────────────────
+
 def pathway_score(similarity: float, length: int,
-                  reaction_confidence: float = 1.0) -> float:
+                  avg_step_sim: float = 1.0) -> float:
     """
     Combined score for ranking pathways.
-      similarity:          Tanimoto similarity to target (0–1)
-      length:              number of steps (fewer is better)
-      reaction_confidence: average NN confidence across steps
+      similarity:    Tanimoto similarity of final product to target (0–1)
+      length:        number of steps (fewer is better)
+      avg_step_sim:  average Tanimoto between consecutive step compounds
     """
     length_penalty = 1.0 / (1.0 + 0.15 * length)
-    return similarity * length_penalty * reaction_confidence
+    return similarity * length_penalty * (0.5 + 0.5 * avg_step_sim)
 
 
-# ── BFS Search ────────────────────────────────────────────────────────────────
+# ── BFS Search (chemically validated) ────────────────────────────────────────
+
 def bfs_search(
     start_smiles:  str,
     target_smiles: str,
@@ -84,8 +93,7 @@ def bfs_search(
 ) -> list[Pathway]:
     """
     Breadth-first search through the reaction rule graph.
-
-    Returns up to `max_results` pathways, ranked by score.
+    Every expansion is validated for chemical plausibility.
     """
     start = canonical(start_smiles)
     target = canonical(target_smiles)
@@ -94,14 +102,13 @@ def bfs_search(
 
     target_fp = mol_fingerprint(target)
 
-    # Check direct match
     if start == target:
         return [Pathway(steps=[], score=1.0, found=True,
                         similarity=1.0, length=0)]
 
     found_pathways: list[Pathway] = []
 
-    # BFS queue: (compound_smiles, steps_so_far, visited_set)
+    # BFS queue: (compound, steps_so_far, visited_set)
     queue: list[tuple[str, list[PathwayStep], set[str]]] = [
         (start, [], {start})
     ]
@@ -110,62 +117,67 @@ def bfs_search(
         next_queue: list[tuple[str, list[PathwayStep], set[str]]] = []
 
         for current, steps, visited in queue:
-            # Get all applicable rules for current compound
-            transformations = rule_engine.get_products_for_compound(current)
+            # Get MAIN products only (cofactors already filtered)
+            transformations = rule_engine.get_main_products_for_compound(current)
 
             for t in transformations:
+                product: str   = t["product"]
                 rule: ReactionRule = t["rule"]
-                products: list[str] = t["products"]
+                sim_to_input: float = t["similarity"]
 
-                # Filter products: pick "main" product (largest molecule)
-                main_products = [p for p in products if p not in visited]
-                if not main_products:
+                if product in visited:
                     continue
 
-                for product in main_products:
-                    if product in visited:
-                        continue
+                # ── CHEMICAL VALIDATION ───────────────────────────────
+                valid, reasons = validate_pathway_step(
+                    current, product, rule.reaction_type)
+                if not valid:
+                    continue  # rejected — skip this candidate
+                # ─────────────────────────────────────────────────────
 
-                    step = PathwayStep(
-                        step_number=depth + 1,
-                        reaction_type=rule.reaction_type,
-                        enzyme=rule.enzyme_desc,
-                        reactant=current,
-                        products=[product],
-                        rule_id=rule.rid,
-                    )
-                    new_steps = steps + [step]
-                    new_visited = visited | {product}
+                step = PathwayStep(
+                    step_number=depth + 1,
+                    reaction_type=rule.reaction_type,
+                    enzyme=rule.enzyme_desc,
+                    reactant=current,
+                    product=product,
+                    rule_id=rule.rid,
+                    carbon_in=count_carbons(current),
+                    carbon_out=count_carbons(product),
+                    similarity=sim_to_input,
+                )
+                new_steps = steps + [step]
+                new_visited = visited | {product}
 
-                    # Check if we found the target
-                    if product == target:
-                        sim = 1.0
-                        score = pathway_score(sim, len(new_steps))
-                        found_pathways.append(Pathway(
-                            steps=new_steps, score=score,
-                            found=True, similarity=sim,
-                            length=len(new_steps),
-                        ))
-                        if len(found_pathways) >= max_results:
-                            found_pathways.sort(key=lambda p: p.score,
-                                                reverse=True)
-                            return found_pathways[:max_results]
-                    else:
-                        # Continue searching
-                        next_queue.append((product, new_steps, new_visited))
+                if product == target:
+                    avg_sim = sum(s.similarity for s in new_steps) / len(new_steps)
+                    score = pathway_score(1.0, len(new_steps), avg_sim)
+                    found_pathways.append(Pathway(
+                        steps=new_steps, score=score,
+                        found=True, similarity=1.0,
+                        length=len(new_steps),
+                    ))
+                    if len(found_pathways) >= max_results:
+                        found_pathways.sort(key=lambda p: p.score, reverse=True)
+                        return found_pathways[:max_results]
+                else:
+                    next_queue.append((product, new_steps, new_visited))
 
         queue = next_queue
         if not queue:
             break
 
-    # If no exact match found, return best-effort pathways
+    # Best-effort: return the closest pathways to the target
     if not found_pathways:
-        # Score all terminal states
         best_effort: list[Pathway] = []
-        for current, steps, _ in queue[:100]:  # limit expansion
+        for current, steps, _ in queue[:200]:
             fp = mol_fingerprint(current)
             sim = tanimoto_similarity(fp, target_fp)
-            score = pathway_score(sim, len(steps))
+            if sim < MIN_BEST_EFFORT_SIMILARITY:
+                continue
+            avg_step_sim = (sum(s.similarity for s in steps) / len(steps)
+                           if steps else 0)
+            score = pathway_score(sim, len(steps), avg_step_sim)
             best_effort.append(Pathway(
                 steps=steps, score=score,
                 found=False, similarity=sim,
@@ -178,7 +190,8 @@ def bfs_search(
     return found_pathways[:max_results]
 
 
-# ── A* Search ─────────────────────────────────────────────────────────────────
+# ── A* Search (chemically validated) ─────────────────────────────────────────
+
 def astar_search(
     start_smiles:  str,
     target_smiles: str,
@@ -189,9 +202,7 @@ def astar_search(
 ) -> list[Pathway]:
     """
     A* search using Tanimoto similarity as heuristic.
-
-    More efficient than BFS for targeted search — prioritizes
-    states that are chemically closer to the target.
+    Every expansion is validated for chemical plausibility.
     """
     start = canonical(start_smiles)
     target = canonical(target_smiles)
@@ -206,7 +217,6 @@ def astar_search(
 
     found_pathways: list[Pathway] = []
 
-    # Priority queue: lower priority = better (negate similarity)
     start_fp = mol_fingerprint(start)
     start_sim = tanimoto_similarity(start_fp, target_fp)
     initial = _SearchState(
@@ -226,55 +236,69 @@ def astar_search(
         if state.depth >= max_steps:
             continue
 
-        transformations = rule_engine.get_products_for_compound(state.compound)
+        transformations = rule_engine.get_main_products_for_compound(state.compound)
 
         for t in transformations:
+            product: str   = t["product"]
             rule: ReactionRule = t["rule"]
-            products: list[str] = t["products"]
+            sim_to_input: float = t["similarity"]
 
-            for product in products:
-                if product in state.visited:
-                    continue
+            if product in state.visited:
+                continue
 
-                step = PathwayStep(
-                    step_number=state.depth + 1,
-                    reaction_type=rule.reaction_type,
-                    enzyme=rule.enzyme_desc,
-                    reactant=state.compound,
-                    products=[product],
-                    rule_id=rule.rid,
+            # ── CHEMICAL VALIDATION ───────────────────────────────
+            valid, reasons = validate_pathway_step(
+                state.compound, product, rule.reaction_type)
+            if not valid:
+                continue  # rejected
+            # ─────────────────────────────────────────────────────
+
+            step = PathwayStep(
+                step_number=state.depth + 1,
+                reaction_type=rule.reaction_type,
+                enzyme=rule.enzyme_desc,
+                reactant=state.compound,
+                product=product,
+                rule_id=rule.rid,
+                carbon_in=count_carbons(state.compound),
+                carbon_out=count_carbons(product),
+                similarity=sim_to_input,
+            )
+            new_steps = list(state.steps) + [step]
+
+            if product == target:
+                avg_sim = sum(s.similarity for s in new_steps) / len(new_steps)
+                score = pathway_score(1.0, len(new_steps), avg_sim)
+                found_pathways.append(Pathway(
+                    steps=new_steps, score=score,
+                    found=True, similarity=1.0,
+                    length=len(new_steps),
+                ))
+                if len(found_pathways) >= max_results:
+                    found_pathways.sort(key=lambda p: p.score, reverse=True)
+                    return found_pathways[:max_results]
+            else:
+                fp = mol_fingerprint(product)
+                sim = tanimoto_similarity(fp, target_fp)
+                new_state = _SearchState(
+                    priority=-(sim),
+                    compound=product,
+                    steps=new_steps,
+                    visited=state.visited | {product},
+                    depth=state.depth + 1,
                 )
-                new_steps = list(state.steps) + [step]
+                heapq.heappush(pq, new_state)
 
-                if product == target:
-                    score = pathway_score(1.0, len(new_steps))
-                    found_pathways.append(Pathway(
-                        steps=new_steps, score=score,
-                        found=True, similarity=1.0,
-                        length=len(new_steps),
-                    ))
-                    if len(found_pathways) >= max_results:
-                        found_pathways.sort(key=lambda p: p.score,
-                                            reverse=True)
-                        return found_pathways[:max_results]
-                else:
-                    fp = mol_fingerprint(product)
-                    sim = tanimoto_similarity(fp, target_fp)
-                    new_state = _SearchState(
-                        priority=-(sim),       # negate for min-heap
-                        compound=product,
-                        steps=new_steps,
-                        visited=state.visited | {product},
-                        depth=state.depth + 1,
-                    )
-                    heapq.heappush(pq, new_state)
-
-    # Return best-effort
+    # Best-effort
     if not found_pathways and pq:
         for state in sorted(pq)[:max_results]:
             fp = mol_fingerprint(state.compound)
             sim = tanimoto_similarity(fp, target_fp)
-            score = pathway_score(sim, len(state.steps))
+            if sim < MIN_BEST_EFFORT_SIMILARITY:
+                continue
+            avg_step_sim = (sum(s.similarity for s in state.steps) / len(state.steps)
+                           if state.steps else 0)
+            score = pathway_score(sim, len(state.steps), avg_step_sim)
             found_pathways.append(Pathway(
                 steps=state.steps, score=score,
                 found=False, similarity=sim,
