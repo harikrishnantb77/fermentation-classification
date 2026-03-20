@@ -1,0 +1,257 @@
+.result-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ── Result header ───────────────────────────────────────────────── */
+.result-header {
+  padding: 20px 24px;
+}
+
+.result-molecule {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.molecule-badge {
+  font-size: 2rem;
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--gradient-card);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-md);
+  flex-shrink: 0;
+}
+
+.molecule-name {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  text-transform: capitalize;
+}
+
+.molecule-smiles {
+  font-size: 0.78rem;
+  color: var(--accent-cyan);
+  word-break: break-all;
+  margin-top: 4px;
+  display: block;
+  line-height: 1.4;
+}
+
+/* ── Classification card ─────────────────────────────────────────── */
+.classification-card {
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border-width: 1px;
+  border-style: solid;
+}
+
+.classification-icon {
+  font-size: 2.5rem;
+  flex-shrink: 0;
+}
+
+.classification-info {
+  flex: 1;
+}
+
+.classification-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.classification-name {
+  font-size: 1.3rem;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.classification-desc {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.pathway-id-badge {
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  border: 1px solid;
+  flex-shrink: 0;
+}
+
+/* ── Pathway section ─────────────────────────────────────────────── */
+.pathway-section {
+  padding: 24px;
+}
+
+.pathway-section-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 20px;
+}
+
+.pathway-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.pathway-badge.found {
+  color: var(--accent-emerald);
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.2);
+}
+
+.pathway-badge.not-found {
+  color: var(--accent-amber);
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.2);
+}
+
+/* ── Stats ────────────────────────────────────────────────────────── */
+.pathway-stats {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.stat {
+  flex: 1;
+  padding: 14px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-sm);
+  text-align: center;
+}
+
+.stat-value {
+  display: block;
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--accent-cyan);
+  margin-bottom: 4px;
+}
+
+.stat-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* ── Pathway compounds ───────────────────────────────────────────── */
+.pathway-compounds {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pathway-compound {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pathway-compound > .compound-num {
+  display: none;
+}
+
+.pathway-compound {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--bg-glass);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-sm);
+  transition: all var(--transition-fast);
+  position: relative;
+}
+
+.pathway-compound:hover {
+  border-color: var(--border-glass-hover);
+  background: var(--bg-glass-hover);
+}
+
+.compound-num {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(6, 182, 212, 0.12);
+  color: var(--accent-cyan);
+  font-size: 0.78rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.compound-detail {
+  flex: 1;
+  min-width: 0;
+}
+
+.compound-compound-name {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 2px;
+}
+
+.compound-compound-smiles {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  word-break: break-all;
+  line-height: 1.3;
+}
+
+.compound-arrow {
+  color: var(--accent-cyan);
+  font-size: 1.1rem;
+  position: absolute;
+  bottom: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+}
+
+@media (max-width: 600px) {
+  .classification-card {
+    flex-direction: column;
+    text-align: center;
+  }
+  .pathway-stats {
+    gap: 8px;
+  }
+  .stat {
+    padding: 10px 8px;
+  }
+  .stat-value {
+    font-size: 1.1rem;
+  }
+}
